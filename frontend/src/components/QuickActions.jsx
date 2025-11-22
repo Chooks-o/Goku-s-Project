@@ -1,4 +1,3 @@
-// components/QuickActions.js (Updated)
 import React, { useState, useEffect } from 'react';
 import {
   SpeedDial,
@@ -71,13 +70,28 @@ const QuickActions = () => {
 
   const checkBiometricSupport = async () => {
     try {
-      const info = await webAuthnService.getAuthMethodInfo();
-      setBiometricInfo(info);
+      console.log('🔄 Starting biometric support check...');
 
-      const hasCreds = await webAuthnService.hasCredentials();
-      setHasBiometric(hasCreds);
+      // Set loading state
+      setBiometricInfo({
+        platformAuthenticator: false,
+        supported: false,
+        secureContext: window.isSecureContext,
+        methods: ['Checking...'],
+      });
+
+      const info = await webAuthnService.getAuthMethodInfo();
+      console.log('✅ Biometric info received:', info);
+
+      setBiometricInfo(info);
     } catch (error) {
-      console.error('Error checking biometric support:', error);
+      console.error('❌ Error in checkBiometricSupport:', error);
+      setBiometricInfo({
+        platformAuthenticator: false,
+        supported: false,
+        secureContext: window.isSecureContext,
+        methods: ['Check failed: ' + error.message],
+      });
     }
   };
 
@@ -156,11 +170,16 @@ const QuickActions = () => {
       setAuthLoading(true);
       setAuthError('');
 
-      await webAuthnService.register(
+      console.log('🔄 Starting biometric registration...');
+
+      // Call register immediately after user interaction
+      const result = await webAuthnService.register(
         user.id,
         user.email,
         user.name || user.email
       );
+
+      console.log('✅ Registration successful:', result);
 
       setMessage('Biometric authentication setup successfully!');
       setSeverity('success');
@@ -168,7 +187,25 @@ const QuickActions = () => {
       setHasBiometric(true);
       setRegistrationOpen(false);
     } catch (error) {
-      setAuthError(error.message);
+      console.error('❌ Registration failed:', error);
+
+      let userFriendlyError = error.message;
+
+      if (error.name === 'NotAllowedError') {
+        userFriendlyError =
+          'Biometric prompt was cancelled, timed out, or blocked. Please ensure you complete the prompt within 2 minutes and allow popups for this site.';
+      } else if (error.name === 'InvalidStateError') {
+        userFriendlyError =
+          'This device is already registered for biometric authentication.';
+      } else if (error.name === 'NotSupportedError') {
+        userFriendlyError =
+          'Your browser or device does not support biometric authentication.';
+      }
+
+      setAuthError(userFriendlyError);
+      setMessage(`Biometric setup failed: ${userFriendlyError}`);
+      setSeverity('error');
+      setShowSnackbar(true);
     } finally {
       setAuthLoading(false);
     }
@@ -520,6 +557,7 @@ const QuickActions = () => {
         </DialogTitle>
 
         <DialogContent>
+          
           <Typography variant="body1" gutterBottom>
             Setup biometric authentication for faster, more secure clock in/out.
           </Typography>
@@ -546,15 +584,7 @@ const QuickActions = () => {
             </Card>
           )}
 
-          {authError && (
-            <Alert
-              severity="error"
-              sx={{ mb: 2 }}
-              onClose={() => setAuthError('')}
-            >
-              {authError}
-            </Alert>
-          )}
+          
 
           <Box sx={{ p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
             <Typography variant="body2" color="textSecondary">
@@ -614,19 +644,6 @@ const QuickActions = () => {
             To {pendingAction === 'clock-in' ? 'clock in' : 'clock out'}, please
             complete the following security steps:
           </Typography>
-
-          {(authError || locationError) && (
-            <Alert
-              severity="error"
-              sx={{ mb: 2 }}
-              onClose={() => {
-                setAuthError('');
-                setLocationError('');
-              }}
-            >
-              {authError || locationError}
-            </Alert>
-          )}
 
           <Stepper activeStep={authStep} orientation="vertical" sx={{ mt: 2 }}>
             {authSteps.map((stepItem, index) => (
@@ -698,13 +715,7 @@ const QuickActions = () => {
         onClose={() => setShowSnackbar(false)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
       >
-        <Alert
-          onClose={() => setShowSnackbar(false)}
-          severity={severity}
-          sx={{ width: '100%' }}
-        >
-          {message}
-        </Alert>
+       
       </Snackbar>
     </Box>
   );

@@ -17,10 +17,6 @@ const webAuthnCredentialSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
-    counter: {
-      type: Number,
-      default: 0,
-    },
     deviceType: {
       type: String,
       enum: ['windows', 'android', 'ios', 'mac', 'other'],
@@ -35,9 +31,5 @@ const webAuthnCredentialSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
-
-// Index for faster queries
-webAuthnCredentialSchema.index({ userId: 1 });
-webAuthnCredentialSchema.index({ credentialId: 1 });
 
 module.exports = mongoose.model('WebAuthnCredential', webAuthnCredentialSchema);
