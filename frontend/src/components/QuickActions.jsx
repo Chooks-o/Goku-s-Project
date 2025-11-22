@@ -1,3 +1,4 @@
+// components/QuickActions.js (Updated)
 import React, { useState, useEffect } from 'react';
 import {
   SpeedDial,
@@ -17,6 +18,8 @@ import {
   Step,
   StepLabel,
   StepContent,
+  Card,
+  CardContent,
 } from '@mui/material';
 import {
   Login as LoginIcon,
@@ -27,6 +30,7 @@ import {
   CheckCircle as CheckCircleIcon,
   LocationOn as LocationIcon,
   GpsFixed as GpsFixedIcon,
+  Security as SecurityIcon,
 } from '@mui/icons-material';
 import {
   attendanceService,
@@ -38,7 +42,7 @@ import { useNavigate } from 'react-router-dom';
 import { webAuthnService } from '../services/webauthn';
 
 const QuickActions = () => {
-  const { isAdmin } = useAuth();
+  const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
@@ -48,10 +52,13 @@ const QuickActions = () => {
 
   // WebAuthn states
   const [webAuthnOpen, setWebAuthnOpen] = useState(false);
+  const [registrationOpen, setRegistrationOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authStep, setAuthStep] = useState(0);
   const [authError, setAuthError] = useState('');
+  const [hasBiometric, setHasBiometric] = useState(false);
+  const [biometricInfo, setBiometricInfo] = useState(null);
 
   // Location states
   const [gettingLocation, setGettingLocation] = useState(false);
@@ -59,7 +66,20 @@ const QuickActions = () => {
 
   useEffect(() => {
     fetchTodayAttendance();
+    checkBiometricSupport();
   }, []);
+
+  const checkBiometricSupport = async () => {
+    try {
+      const info = await webAuthnService.getAuthMethodInfo();
+      setBiometricInfo(info);
+
+      const hasCreds = await webAuthnService.hasCredentials();
+      setHasBiometric(hasCreds);
+    } catch (error) {
+      console.error('Error checking biometric support:', error);
+    }
+  };
 
   const fetchTodayAttendance = async () => {
     try {
@@ -130,6 +150,30 @@ const QuickActions = () => {
     }
   };
 
+  // Register biometric credential
+  const handleRegisterBiometric = async () => {
+    try {
+      setAuthLoading(true);
+      setAuthError('');
+
+      await webAuthnService.register(
+        user.id,
+        user.email,
+        user.name || user.email
+      );
+
+      setMessage('Biometric authentication setup successfully!');
+      setSeverity('success');
+      setShowSnackbar(true);
+      setHasBiometric(true);
+      setRegistrationOpen(false);
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   // WebAuthn Authentication Handler
   const handleWebAuthnAuthentication = async () => {
     try {
@@ -156,7 +200,7 @@ const QuickActions = () => {
 
       // Biometric authentication
       setAuthStep(3);
-      await webAuthnService.authenticate();
+      const authResult = await webAuthnService.authenticate();
 
       setAuthStep(4);
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -171,7 +215,7 @@ const QuickActions = () => {
       setMessage(
         `${
           pendingAction === 'clock-in' ? 'Clocked in' : 'Clocked out'
-        } successfully with biometric verification!`
+        } successfully with ${authResult.method || 'biometric'} verification!`
       );
       setSeverity('success');
       setShowSnackbar(true);
@@ -245,18 +289,26 @@ const QuickActions = () => {
   };
 
   const handleClockIn = async () => {
-    if (webAuthnService.isSupported) {
+    if (webAuthnService.isSupported && hasBiometric) {
       setPendingAction('clock-in');
       setWebAuthnOpen(true);
+    } else if (webAuthnService.isSupported && !hasBiometric) {
+      // Prompt to setup biometric first
+      setPendingAction('clock-in');
+      setRegistrationOpen(true);
     } else {
       await handleDirectClockAction('clock-in');
     }
   };
 
   const handleClockOut = async () => {
-    if (webAuthnService.isSupported) {
+    if (webAuthnService.isSupported && hasBiometric) {
       setPendingAction('clock-out');
       setWebAuthnOpen(true);
+    } else if (webAuthnService.isSupported && !hasBiometric) {
+      // Prompt to setup biometric first
+      setPendingAction('clock-out');
+      setRegistrationOpen(true);
     } else {
       await handleDirectClockAction('clock-out');
     }
@@ -304,17 +356,41 @@ const QuickActions = () => {
     }
   };
 
+  const handleCloseRegistration = () => {
+    if (!authLoading) {
+      setRegistrationOpen(false);
+      setPendingAction(null);
+      setAuthError('');
+    }
+  };
+
   // Clock actions for staff AND lecturers
   const clockActions = [
     {
-      icon: webAuthnService.isSupported ? <FingerprintIcon /> : <LoginIcon />,
-      name: 'Clock In',
+      icon:
+        webAuthnService.isSupported && hasBiometric ? (
+          <FingerprintIcon />
+        ) : (
+          <LoginIcon />
+        ),
+      name:
+        webAuthnService.isSupported && hasBiometric
+          ? 'Clock In (Biometric)'
+          : 'Clock In',
       onClick: handleClockIn,
       show: !todayAttendance || !todayAttendance.clock_in,
     },
     {
-      icon: webAuthnService.isSupported ? <FingerprintIcon /> : <LogoutIcon />,
-      name: 'Clock Out',
+      icon:
+        webAuthnService.isSupported && hasBiometric ? (
+          <FingerprintIcon />
+        ) : (
+          <LogoutIcon />
+        ),
+      name:
+        webAuthnService.isSupported && hasBiometric
+          ? 'Clock Out (Biometric)'
+          : 'Clock Out',
       onClick: handleClockOut,
       show:
         todayAttendance &&
@@ -337,15 +413,21 @@ const QuickActions = () => {
     },
   ];
 
+  // Add biometric setup action if supported but not setup
+  if (webAuthnService.isSupported && !hasBiometric) {
+    userActions.unshift({
+      icon: <SecurityIcon />,
+      name: 'Setup Biometric',
+      onClick: () => setRegistrationOpen(true),
+    });
+  }
+
   // Combine actions based on user role
   let actions = [];
 
   if (isAdmin) {
-    // Admin users - you can keep admin actions here if needed
-    // For now, let's not show QuickActions for admin, or show minimal actions
     return null;
   } else {
-    // Staff AND Lecturers: Show clock actions + user navigation actions
     const visibleClockActions = clockActions.filter((action) => action.show);
     actions = [...visibleClockActions, ...userActions];
   }
@@ -422,6 +504,94 @@ const QuickActions = () => {
           />
         ))}
       </SpeedDial>
+
+      {/* Biometric Registration Dialog */}
+      <Dialog
+        open={registrationOpen}
+        onClose={handleCloseRegistration}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          <Box display="flex" alignItems="center" gap={1}>
+            <SecurityIcon color="primary" />
+            <Typography variant="h6">Setup Biometric Authentication</Typography>
+          </Box>
+        </DialogTitle>
+
+        <DialogContent>
+          <Typography variant="body1" gutterBottom>
+            Setup biometric authentication for faster, more secure clock in/out.
+          </Typography>
+
+          {biometricInfo && (
+            <Card variant="outlined" sx={{ mb: 2, mt: 1 }}>
+              <CardContent>
+                <Typography variant="subtitle2" gutterBottom>
+                  Device Capabilities:
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  • Platform Authenticator:{' '}
+                  {biometricInfo.platformAuthenticator
+                    ? 'Available'
+                    : 'Not Available'}
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  • Secure Context: {biometricInfo.secureContext ? 'Yes' : 'No'}
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  • Supported Methods: {biometricInfo.methods.join(', ')}
+                </Typography>
+              </CardContent>
+            </Card>
+          )}
+
+          {authError && (
+            <Alert
+              severity="error"
+              sx={{ mb: 2 }}
+              onClose={() => setAuthError('')}
+            >
+              {authError}
+            </Alert>
+          )}
+
+          <Box sx={{ p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
+            <Typography variant="body2" color="textSecondary">
+              <strong>What to expect:</strong>
+            </Typography>
+            <Typography variant="body2" color="textSecondary">
+              • Your device will prompt for biometric verification
+            </Typography>
+            <Typography variant="body2" color="textSecondary">
+              • This only needs to be done once per device
+            </Typography>
+            <Typography variant="body2" color="textSecondary">
+              • No biometric data is stored on our servers
+            </Typography>
+          </Box>
+        </DialogContent>
+
+        <DialogActions sx={{ p: 3 }}>
+          <Button
+            onClick={handleCloseRegistration}
+            disabled={authLoading}
+            variant="outlined"
+          >
+            Maybe Later
+          </Button>
+          <Button
+            onClick={handleRegisterBiometric}
+            disabled={authLoading || !biometricInfo?.platformAuthenticator}
+            variant="contained"
+            startIcon={
+              authLoading ? <CircularProgress size={20} /> : <FingerprintIcon />
+            }
+          >
+            {authLoading ? 'Setting Up...' : 'Setup Biometric'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* WebAuthn Authentication Dialog */}
       <Dialog

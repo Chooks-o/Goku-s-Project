@@ -10,8 +10,12 @@ const attendanceRoutes = require('./routes/attendanceRoutes');
 const geofenceRoutes = require('./routes/geofenceRoutes');
 const leaveRoutes = require('./routes/leaveRoutes');
 const auditRoutes = require('./routes/auditRoutes');
+const webauthnRoutes = require('./routes/webauthnRoutes');
 
 const app = express();
+
+// Add this with your other app.use() routes
+app.use('/api/webauthn', webauthnRoutes);
 
 // Middleware
 app.use(cors());
